@@ -27,14 +27,14 @@ define( 'PVW_ALC_TRIES', 3 );
  * We run before it and only take a copy of what was posted. The CRM call
  * happens at shutdown, after the visitor already has the answer.
  */
-add_action( 'admin_init', 'pvw_alc_maybe_capture', -1000 );
+add_action( 'init', 'pvw_alc_maybe_capture', -1000 );
 add_action( 'wp_ajax_nopriv_palp_lead', 'pvw_alc_capture', -1000 );
 add_action( 'wp_ajax_palp_lead', 'pvw_alc_capture', -1000 );
 add_action( 'pvw_alc_retry', 'pvw_alc_retry', 10, 2 );
 add_action( 'admin_menu', 'pvw_alc_admin_menu' );
 
-// admin-ajax.php runs admin_init before the ajax action: start there in case
-// the landing page plugin answers early.
+// admin-ajax.php runs init and admin_init before the ajax action: start at
+// init in case the landing page plugin answers early.
 function pvw_alc_maybe_capture() {
 	if ( wp_doing_ajax() && isset( $_REQUEST['action'] ) && 'palp_lead' === $_REQUEST['action'] ) { // phpcs:ignore WordPress.Security.NonceVerification
 		pvw_alc_capture();
@@ -70,7 +70,14 @@ function pvw_alc_after_response( array $post, array $cookies, $referer, $level )
 	// untouched and close the request, before any of our own code runs.
 	$body = null;
 	try {
-		if ( ob_get_level() > $level ) {
+		// A buffer opened after ours (by another plugin) is folded into ours
+		// first, so we read the whole answer.
+		while ( ob_get_level() > $level + 1 ) {
+			if ( ! @ob_end_flush() ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+				break;
+			}
+		}
+		if ( ob_get_level() === $level + 1 ) {
 			$body = (string) ob_get_contents();
 		}
 		while ( ob_get_level() > $level ) {
@@ -139,7 +146,16 @@ function pvw_alc_str( array $a, $key ) {
 	}
 	$v = $a[ $key ];
 	if ( is_array( $v ) ) {
-		$v = implode( ', ', array_filter( array_map( 'strval', $v ), 'strlen' ) );
+		$flat = array();
+		array_walk_recursive(
+			$v,
+			function ( $x ) use ( &$flat ) {
+				if ( is_scalar( $x ) && '' !== (string) $x ) {
+					$flat[] = (string) $x;
+				}
+			}
+		);
+		return implode( ', ', $flat );
 	}
 	return is_scalar( $v ) ? (string) $v : '';
 }
@@ -228,7 +244,8 @@ function pvw_alc_payload( array $post, array $cookies, $referer ) {
 	$lines  = array();
 	foreach ( $post as $key => $unused ) {
 		$key = (string) $key;
-		if ( in_array( $key, $skip, true ) || 0 === strpos( $key, 'palp_' ) ) {
+		// Form plumbing (security tokens, captcha answers) is not something staff need to read.
+		if ( in_array( $key, $skip, true ) || 0 === strpos( $key, 'palp_' ) || 0 === strpos( $key, '_' ) || preg_match( '/nonce|captcha|turnstile|^security$/i', $key ) ) {
 			continue;
 		}
 		$value = pvw_alc_clean( pvw_alc_str( $post, $key ) );

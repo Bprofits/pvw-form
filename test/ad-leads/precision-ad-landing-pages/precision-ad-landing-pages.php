@@ -5,12 +5,36 @@
  */
 
 // Same folder name as the real plugin, so it loads before pvw-ad-leads-to-crm, as on the site.
+// Request headers pick a behaviour (test/ad-leads-to-crm.mjs sends them):
+//   X-Test-Mode: reject         her form refuses the lead
+//                clean-buffers  her handler closes every output buffer before answering
+//                early          her handler runs before ours on the ajax hook
+//                init           her handler answers on init, before any ajax hook
+//                late-buffer    another plugin opens an output buffer at shutdown, before ours runs
+//   X-Test-CRM: down            the CRM call fails like a timeout
+//   X-Test-Display: on          PHP errors are printed into the page (WordPress turns that off for ajax)
+//   X-Test-Warn: on             a warning is printed while our add-on runs at shutdown
 $pvw_test_mode = isset( $_SERVER['HTTP_X_TEST_MODE'] ) ? (string) $_SERVER['HTTP_X_TEST_MODE'] : '';
 
-// 'early': the real plugin might answer at a very early priority.
-$pvw_test_priority = 'early' === $pvw_test_mode ? -5000 : 10;
-add_action( 'wp_ajax_nopriv_palp_lead', 'pvw_test_palp_lead', $pvw_test_priority );
-add_action( 'wp_ajax_palp_lead', 'pvw_test_palp_lead', $pvw_test_priority );
+if ( isset( $_SERVER['HTTP_X_TEST_DISPLAY'] ) ) {
+	ini_set( 'display_errors', '1' ); // phpcs:ignore WordPress.PHP.IniSet
+	error_reporting( E_ALL ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+}
+
+if ( 'init' === $pvw_test_mode ) {
+	add_action(
+		'init',
+		function () {
+			if ( wp_doing_ajax() && isset( $_POST['action'] ) && 'palp_lead' === $_POST['action'] ) {
+				pvw_test_palp_lead();
+			}
+		}
+	);
+} else {
+	$pvw_test_priority = 'early' === $pvw_test_mode ? -5000 : 10;
+	add_action( 'wp_ajax_nopriv_palp_lead', 'pvw_test_palp_lead', $pvw_test_priority );
+	add_action( 'wp_ajax_palp_lead', 'pvw_test_palp_lead', $pvw_test_priority );
+}
 
 function pvw_test_palp_lead() {
 	$mode = isset( $_SERVER['HTTP_X_TEST_MODE'] ) ? (string) $_SERVER['HTTP_X_TEST_MODE'] : '';
@@ -25,6 +49,15 @@ function pvw_test_palp_lead() {
 			ob_end_clean();
 		}
 	}
+	if ( 'late-buffer' === $mode ) {
+		add_action(
+			'shutdown',
+			function () {
+				ob_start();
+			},
+			-10
+		);
+	}
 	wp_insert_post(
 		array(
 			'post_type'   => 'post',
@@ -33,6 +66,17 @@ function pvw_test_palp_lead() {
 		)
 	);
 	wp_send_json_success( array( 'saved' => true ) );
+}
+
+if ( isset( $_SERVER['HTTP_X_TEST_WARN'] ) ) {
+	add_filter(
+		'pvw_alc_webhook_url',
+		function ( $url ) {
+			echo 'LEAK';
+			trigger_error( 'test warning while the add-on runs', E_USER_WARNING ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+			return $url;
+		}
+	);
 }
 
 // Catch the CRM call. X-Test-CRM: down makes it fail like a timeout.
@@ -57,7 +101,10 @@ add_filter(
 		return array(
 			'headers'  => array(),
 			'body'     => '{"status":"Success: test request received"}',
-			'response' => array( 'code' => 422, 'message' => 'Unprocessable Entity' ),
+			'response' => array(
+				'code'    => 422,
+				'message' => 'Unprocessable Entity',
+			),
 			'cookies'  => array(),
 			'filename' => null,
 		);
@@ -69,16 +116,27 @@ add_filter(
 // Test endpoints on the front end.
 add_action(
 	'init',
-	function () {
+	function () use ( $pvw_test_mode ) {
 		if ( isset( $_GET['test_ping'] ) ) {
-			wp_send_json( array( 'ok' => true, 'php' => PHP_VERSION, 'active' => function_exists( 'pvw_alc_payload' ) ) );
+			wp_send_json(
+				array(
+					'ok'     => true,
+					'php'    => PHP_VERSION,
+					'wp'     => get_bloginfo( 'version' ),
+					'active' => function_exists( 'pvw_alc_payload' ),
+					'mode'   => $pvw_test_mode,
+				)
+			);
 		}
 		if ( isset( $_GET['test_dump'] ) ) {
 			$retries = array();
 			foreach ( (array) _get_cron_array() as $ts => $hooks ) {
 				if ( isset( $hooks['pvw_alc_retry'] ) ) {
 					foreach ( $hooks['pvw_alc_retry'] as $event ) {
-						$retries[] = array( 'in' => $ts - time(), 'args' => $event['args'] );
+						$retries[] = array(
+							'in'   => $ts - time(),
+							'args' => $event['args'],
+						);
 					}
 				}
 			}
@@ -89,10 +147,7 @@ add_action(
 			);
 			delete_option( 'pvw_test_calls' );
 			delete_option( 'pvw_alc_log' );
-			wp_clear_scheduled_hook( 'pvw_alc_retry' );
-			foreach ( $retries as $r ) {
-				wp_unschedule_hook( 'pvw_alc_retry' );
-			}
+			wp_unschedule_hook( 'pvw_alc_retry' );
 			wp_send_json( $out );
 		}
 		if ( isset( $_GET['test_run_retry'] ) ) {
