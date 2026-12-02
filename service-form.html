@@ -14,7 +14,18 @@
     (/paint-protection-film/ = ppf, /colour-change/ = colour-change,
     /window-tinting/ = window-tinting, /ceramic-coating/ or /detailing/ =
     detailing, /commercial-fleet-wraps/ = fleet, /decals/ = decals, ...).
+    The Google Ads landing pages set themselves up the same way:
+      /ppf-basic-package/, /ppf-full-front/, /business-ppf/ = ppf
+      /ceramic-coating-edmonton/ = detailing
+      /car-wraps-edmonton/ = colour-change
+      /fleet-wraps-edmonton/ = fleet
+      /window-tinting-edmonton/ = window-tinting
+      /windshield-protection-edmonton/ = windshield
     Any other page gets the general form with the full service list.
+
+  TWO FORMS ON ONE PAGE
+    Paste this same code in both places. Each copy becomes its own form;
+    the code itself only loads once.
 
   STEPS (Alex, 2026-10-15 and 2026-10-16)
     Every form is 2 or 3 short steps with Back / Next: About you (first
@@ -735,7 +746,14 @@
     ['/decals', 'decals'],
     ['/windshield-glass-protection', 'windshield'],
     ['/graphic-design', 'graphic-design'],
-    ['/special-projects', 'special-projects']
+    ['/special-projects', 'special-projects'],
+    // Google Ads landing pages (2026-12-01). /ceramic-coating-edmonton/ and
+    // /window-tinting-edmonton/ already match the lines above.
+    ['/ppf', 'ppf'],
+    ['/business-ppf', 'ppf'],
+    ['/car-wraps', 'colour-change'],
+    ['/fleet-wraps', 'fleet'],
+    ['/windshield-protection', 'windshield']
   ];
   var ALIASES = {
     'paint-protection-film': 'ppf',
@@ -1205,7 +1223,7 @@
     }
   }
 
-  window.PVWQuoteForm = { init: init, version: '2026-10-17.2', variants: Object.keys(VARIANTS) };
+  window.PVWQuoteForm = { init: init, version: '2026-12-01', variants: Object.keys(VARIANTS) };
   init();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   if (window.jQuery) window.jQuery(document).on('elementor/popup/show', init);
